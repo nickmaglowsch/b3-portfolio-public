@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -29,6 +30,24 @@ DATA = ROOT / "data"
 TRADES = DATA / "trades.csv"
 EVENTS = DATA / "cash_events.csv"
 
+# Tickers ending in "11" that are STOCK UNITS (ON+PN bundles), not FIIs.
+# Units are classified for IRPF as ações (group 03 code 01), pay JCP/dividends,
+# and are taxed under the equity rules (R$ 20k/month isenção). Add to this set
+# whenever a new unit ticker appears in the user's history.
+UNITS_NOT_FII: set[str] = {
+    "SAPR11",  # Sanepar
+    "TAEE11",  # Taesa
+    "KLBN11",  # Klabin
+    "BPAC11",  # BTG Pactual
+    "ENGI11",  # Energisa
+    "ALUP11",  # Alupar
+    "SANB11",  # Santander Brasil
+    "AESB11",  # AES Brasil
+    "JPSA11",  # JSL/Simpar
+    "ENMT11",  # Energisa MT
+}
+
+
 # IRPF Bens e Direitos group/código mapping (per RFB Instrução Normativa).
 # Tuple = (group_code, item_code, label_for_discriminação)
 def irpf_classification(ticker: str) -> tuple[str, str, str]:
@@ -37,6 +56,8 @@ def irpf_classification(ticker: str) -> tuple[str, str, str]:
         return ("07", "09", "Cotas de Fundo de Índice (ETF) - IVVB11 (iShares S&P 500)")
     if t == "LFTB11":
         return ("04", "02", "Cotas de ETF de Renda Fixa - LFTB11 (Tesouro Selic)")
+    if t in UNITS_NOT_FII:
+        return ("03", "01", "Ações (Unit)")
     if t.endswith("11"):
         return ("07", "03", "Cotas de Fundo de Investimento Imobiliário (FII)")
     if t.endswith("31") or t.endswith("32") or t.endswith("34") or t.endswith("35"):
@@ -45,14 +66,32 @@ def irpf_classification(ticker: str) -> tuple[str, str, str]:
     return ("03", "01", "Ações")
 
 
+# Strip Brazilian corporate suffix variants (S/A, S.A, S.A., SA) so that
+# "BANCO PINE S/A" and "BANCO PINE S.A." compare equal. The lookahead — rather
+# than a trailing \b — handles the "S.A." case where two non-word characters
+# meet (\b only fires on word/non-word transitions).
+_SUFFIX_RE = re.compile(r"\bS[./]?A\.?(?![A-Z0-9])")
+
+
+def _normalize_company(name: str) -> str:
+    if not isinstance(name, str):
+        return ""
+    s = _SUFFIX_RE.sub("", name.upper())
+    return re.sub(r"\s+", " ", s).strip(" .,/-")
+
+
+# Broker and issuer CNPJ maps. Keys are stored already-normalized (suffix
+# stripped, uppercased) so lookups don't pay the normalize cost per key —
+# only the inbound name is normalized.
+
 # Known broker CNPJs (stable, public registries).
 BROKER_CNPJ = {
-    "ITAU CV S/A": "61.194.353/0001-64",
-    "ORAMA DTVM S.A.": "13.293.225/0001-25",
-    "ÓRAMA DTVM S.A.": "13.293.225/0001-25",
-    "XP INVESTIMENTOS CCTVM S/A": "02.332.886/0011-78",
+    "ITAU CV": "61.194.353/0001-64",
+    "ORAMA DTVM": "13.293.225/0001-25",
+    "ÓRAMA DTVM": "13.293.225/0001-25",
+    "XP INVESTIMENTOS CCTVM": "02.332.886/0011-78",
     "RICO INVESTIMENTOS": "13.434.335/0001-60",
-    "BTG PACTUAL CTVM S.A.": "43.815.158/0001-22",
+    "BTG PACTUAL CTVM": "43.815.158/0001-22",
     "CLEAR CORRETORA": "02.332.886/0011-78",
 }
 
@@ -61,52 +100,52 @@ BROKER_CNPJ = {
 # Use the issuer's CNPJ (the institution that ISSUED the title), not the broker.
 # Confidence: high for the well-known names; (verificar) for the smaller ones.
 ISSUER_CNPJ = {
-    "ITAU UNIBANCO S.A.":                       "60.701.190/0001-04",
-    "BANCO PAN S/A":                            "59.285.411/0001-13",
-    "BANCO BMG S/A":                            "61.186.680/0001-74",
-    "BANCO ORIGINAL S/A":                       "92.894.922/0001-08",
-    "BANCO C6 S.A.":                            "31.872.495/0001-72",
-    "BANCO C6 CONSIGNADO S.A":                  "61.348.538/0001-86",
-    "BANCO PINE S/A":                           "62.144.175/0001-20",
-    "BANCO XP S/A":                             "33.264.668/0001-03",
-    "BANCO PAULISTA S/A":                       "61.820.817/0001-09",
-    "BANCO MASTER S/A":                         "33.923.798/0001-00",
-    "BANCO MASTER DE INVESTIMENTO S.A.":        "33.923.798/0001-00",
-    "BANCO FIBRA S/A":                          "58.616.418/0001-08",
-    "BANCO AGIBANK S/A":                        "10.664.513/0001-50",
-    "BANCO ABC-BRASIL S/A":                     "28.195.667/0001-06",
-    "BANCO BTG PACTUAL S/A":                    "30.306.294/0001-45",
-    "BRB":                                      "00.000.208/0001-00",
-    "BANCO VOITER SA":                          "61.024.352/0001-71",
-    "BANCO STELLANTIS S.A.":                    "71.027.866/0001-34",
-    "BANCO FIDIS S/A":                          "71.027.866/0001-34",   # renamed to Stellantis
-    "FACTA FINANCEIRA S/A CFI":                 "15.581.638/0001-82",
-    "BANCO DIGIMAIS S/A":                       "92.874.270/0001-40",
-    "OPEA SECURITIZADORA S/A":                  "02.773.542/0001-22",
-    "RB SEC COMPANHIA DE SECURITIZA":           "09.625.207/0001-07",
+    "ITAU UNIBANCO": "60.701.190/0001-04",
+    "BANCO PAN": "59.285.411/0001-13",
+    "BANCO BMG": "61.186.680/0001-74",
+    "BANCO ORIGINAL": "92.894.922/0001-08",
+    "BANCO C6": "31.872.495/0001-72",
+    "BANCO C6 CONSIGNADO": "61.348.538/0001-86",
+    "BANCO PINE": "62.144.175/0001-20",
+    "BANCO XP": "33.264.668/0001-03",
+    "BANCO PAULISTA": "61.820.817/0001-09",
+    "BANCO MASTER": "33.923.798/0001-00",
+    "BANCO MASTER DE INVESTIMENTO": "33.923.798/0001-00",
+    "BANCO FIBRA": "58.616.418/0001-08",
+    "BANCO AGIBANK": "10.664.513/0001-50",
+    "BANCO ABC-BRASIL": "28.195.667/0001-06",
+    "BANCO BTG PACTUAL": "30.306.294/0001-45",
+    "BRB": "00.000.208/0001-00",
+    "BANCO VOITER": "61.024.352/0001-71",
+    "BANCO STELLANTIS": "71.027.866/0001-34",
+    "BANCO FIDIS": "71.027.866/0001-34",  # renamed to Stellantis
+    "FACTA FINANCEIRA CFI": "15.581.638/0001-82",
+    "BANCO DIGIMAIS": "92.874.270/0001-40",
+    "OPEA SECURITIZADORA": "02.773.542/0001-22",
+    "RB SEC COMPANHIA DE SECURITIZA": "09.625.207/0001-07",
     # Lower-confidence (verify against broker informe):
-    "BANCO XCMG BRASIL S/A":                    "33.466.988/0001-38",   # (verificar)
-    "WILL FINANCEIRA S.A. CREDITO FINANC":      "17.535.640/0001-26",   # (verificar)
-    "BANCO PLENO SA":                           "24.633.851/0001-38",   # (verificar)
+    "BANCO XCMG BRASIL": "33.466.988/0001-38",  # (verificar)
+    "WILL FINANCEIRA CREDITO FINANC": "17.535.640/0001-26",  # (verificar)
+    "BANCO PLENO": "24.633.851/0001-38",  # (verificar)
 }
 
 
-def _issuer_cnpj(name) -> str:
-    if not isinstance(name, str):
+def _issuer_cnpj(name: str) -> str:
+    key = _normalize_company(name)
+    if not key:
         return ""
-    key = name.strip().upper()
     for k, v in ISSUER_CNPJ.items():
-        if k.upper() in key:
+        if k in key:
             return v
     return ""
 
 
 def _broker_cnpj(name: str) -> str:
-    if not isinstance(name, str):
+    key = _normalize_company(name)
+    if not key:
         return ""
-    key = name.strip().upper()
     for k, v in BROKER_CNPJ.items():
-        if k.upper() in key or key in k.upper():
+        if k in key or key in k:
             return v
     return ""
 
@@ -122,7 +161,6 @@ def build_timeline() -> pd.DataFrame:
     # For Renda Fixa, only keep proper ETF ticker shape (LFTB11 etc.) — not
     # CDB / LCI / LCA contract codes. We test the ticker against the standard
     # B3 stock-ticker pattern.
-    import re
     rf_etf_re = re.compile(r"^[A-Z][A-Z0-9]{3}\d{1,2}$")
     is_rf = trades["market"].astype(str).str.contains("Renda Fixa", case=False, na=False)
     is_eq = ~is_rf
@@ -207,7 +245,6 @@ def renda_fixa_year_end(year: int) -> pd.DataFrame:
     mov["dir"] = mov["Entrada/Saída"].astype(str).str.strip().str.lower()
     mov["mov_type"] = mov["Movimentação"].astype(str).str.strip()
 
-    import re as _re
     rf_pattern = r"^(CDB|LCI|LCA|LC|LF|CRA|CRI|TESOURO|DEB|NTN|LTN|LFT|RDB)\b"
     rf = mov[mov["Produto"].astype(str).str.match(rf_pattern, na=False)].copy()
 
@@ -381,6 +418,8 @@ def main(argv: list[str]) -> int:
             return "ETF_RV"
         if t == "LFTB11":
             return "ETF_RF"
+        if t in UNITS_NOT_FII:
+            return "AÇÃO"
         if t.endswith("11"):
             return "FII"
         if t.endswith("31") or t.endswith("32") or t.endswith("34") or t.endswith("35"):
