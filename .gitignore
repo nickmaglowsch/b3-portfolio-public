@@ -1,0 +1,27 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Local HTTP/data caches
+http_cache.sqlite
+*.sqlite
+*.sqlite3
+
+# Raw broker/B3 exports are private
+b3_imports/*
+!b3_imports/.gitkeep
+
+# Generated portfolio data and market snapshots
+data/**/*.csv
+data/**/*.xlsx
+data/**/*.xls
+data/**/*.json
+data/**/*.parquet
+!data/**/.gitkeep
+
+# Generated analysis reports may contain private financial details
+reports/*
+!reports/.gitkeep
