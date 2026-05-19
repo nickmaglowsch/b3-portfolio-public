@@ -90,6 +90,7 @@ reports/YYYY-MM-DD-<topic>.md         ← markdown reports you write
 | `scripts/portfolio_vs_ibov.py [--start ...]` | Portfolio total return vs IBOV (^BVSP) over the holding period |
 | `scripts/update_watchlist.py [--top 30]` | Auto-populates `data/watchlist.txt` from top-ranked names not already held |
 | `scripts/suggest_allocation.py --amount N` | Given new capital N (BRL), suggests score-weighted allocation |
+| `scripts/irpf_2026.py --year 2025` | Generates a copy-paste-ready IRPF 2026 markdown report for ano-base 2025 |
 
 **Run scripts via `uv run` or `python -m scripts.X`** — they assume the project root is on `sys.path` (handled in `pyproject.toml`).
 
@@ -108,6 +109,23 @@ reports/YYYY-MM-DD-<topic>.md         ← markdown reports you write
 4. Run `sector_exposure.py` to check concentration; flag any sector >25%.
 5. Run `portfolio_vs_ibov.py` to compare to the benchmark.
 6. Compare priced positions to `rank.py` / `rank_fii.py --held` — flag holdings that fell out of the top quartile.
+
+**IRPF 2026 report for ano-base 2025:**
+1. Run `load_b3.py --all-markets` so tax, renda-fixa, and options-related rows are available when present.
+2. Run `irpf_2026.py --year 2025` and save stdout to `reports/2026-irpf-ano-base-2025.md`.
+3. Make the output practical for the IRPF program: Bens e Direitos, dividendos, JCP, FII rendimentos, renda fixa where available, realized gains/losses, and a final verification checklist.
+4. Do not invent missing CNPJs, tax treatment, or values. Mark uncertain fields as `verificar no informe` and tell the user to check broker informes before submitting.
+5. Treat the report as an aid for tax filing, not legal or accounting advice.
+
+Suggested user prompt:
+
+```text
+Generate a copy-paste-ready IRPF 2026 report for ano-base 2025.
+
+Use my local B3 data only. First run the portfolio import from the Excel files in b3_imports/, then run the IRPF report generator. Save the final markdown report under reports/ as reports/2026-irpf-ano-base-2025.md.
+
+Make the report practical for filling the IRPF program: Bens e Direitos, dividendos, JCP, rendimentos de FII, renda fixa where available, realized gains/losses, and a final checklist of items I still need to verify against broker informes. Do not invent missing CNPJs or tax values; mark anything uncertain as "verificar no informe".
+```
 
 **Deep dive on a name:**
 1. Run `fetch_ticker.py TICKER` for the detail page.
@@ -133,6 +151,7 @@ reports/YYYY-MM-DD-<topic>.md         ← markdown reports you write
 - Don't fabricate numbers. If a value is missing in the snapshot, say so.
 - Don't suggest leverage, margin, day-trading strategies, options, or anything outside long-only equities.
 - Don't paste B3 Excel raw data into reports — use the parsed CSV from `load_b3.py`.
+- Don't present IRPF output as legal/accounting advice; require the user to verify against official broker informes.
 
 ## Brazilian market specifics worth remembering
 

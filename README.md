@@ -82,6 +82,25 @@ Use both reports when possible: `Negociação` gives the clean trade ledger, whi
 "deep dive on WEGE3 vs EGIE3 — which has the better quality+value mix?"
 ```
 
+### IRPF report
+
+To generate a copy-paste-ready IRPF 2026 report for ano-base 2025, use this prompt in Claude Code:
+
+```text
+Generate a copy-paste-ready IRPF 2026 report for ano-base 2025.
+
+Use my local B3 data only. First run the portfolio import from the Excel files in b3_imports/, then run the IRPF report generator. Save the final markdown report under reports/ as reports/2026-irpf-ano-base-2025.md.
+
+Make the report practical for filling the IRPF program: Bens e Direitos, dividendos, JCP, rendimentos de FII, renda fixa where available, realized gains/losses, and a final checklist of items I still need to verify against broker informes. Do not invent missing CNPJs or tax values; mark anything uncertain as "verificar no informe".
+```
+
+Direct command version:
+
+```bash
+python -m scripts.load_b3 --all-markets
+python -m scripts.irpf_2026 --year 2025 > reports/2026-irpf-ano-base-2025.md
+```
+
 ## What the scripts do (cheat sheet)
 
 | Script | Purpose |
@@ -92,6 +111,7 @@ Use both reports when possible: `Negociação` gives the clean trade ledger, whi
 | `scripts/load_b3.py` | Parse B3 Excel files in `b3_imports/` → `data/positions.csv` |
 | `scripts/portfolio_status.py` | Current allocation, P&L vs latest prices |
 | `scripts/suggest_allocation.py --amount N` | Suggested buys for new capital |
+| `scripts/irpf_2026.py --year 2025` | Generate an IRPF 2026 markdown report for ano-base 2025 |
 
 All generated outputs under `data/` and `reports/` are ignored by git.
 
@@ -104,6 +124,7 @@ python -m scripts.rank --weights value=0.5,quality=0.3,growth=0.2
 python -m scripts.load_b3
 python -m scripts.portfolio_status
 python -m scripts.suggest_allocation --amount 5000
+python -m scripts.irpf_2026 --year 2025 > reports/2026-irpf-ano-base-2025.md
 ```
 
 ## Methodology (default)
