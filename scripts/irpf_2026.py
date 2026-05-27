@@ -14,13 +14,14 @@ Methodology:
     20% rate to FIIs, tracks loss carryforward within each asset class.
 
 Usage:
-  python -m scripts.irpf_2026 > reports/2026-05-11-irpf-2026.md
+  python -m scripts.irpf_2026 --year 2025 > reports/$(date +%Y-%m-%d)-irpf-2026.md
 """
 from __future__ import annotations
 
 import argparse
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -439,14 +440,28 @@ def main(argv: list[str]) -> int:
         monthly.append(row)
     monthly_df = pd.DataFrame(monthly)
 
+    months_pt_for_table = ["Jan","Fev","Mar","Abr","Mai","Jun",
+                           "Jul","Ago","Set","Out","Nov","Dez"]
+
+    # Precompute AÇÕES isento gains (vendas mensais ≤ R$ 20k) — needed for
+    # Rendimentos Isentos código 20 which is rendered before the monthly table.
+    # Isento gains are tax-free and do NOT consume loss carryforward; losses in
+    # isento months still accumulate into the carry and are compensable later.
+    # Mirror the loop's exact branch: gross ≤ R$ 20k AND positive PnL.
+    # (pnl > 0 already excludes the gross==0/pnl==0 no-activity rows.)
+    isento_rows = monthly_df[(monthly_df["AÇÃO_gross"] <= 20000) &
+                             (monthly_df["AÇÃO_pnl"] > 0)]
+    acoes_isento_gains_total = round(float(isento_rows["AÇÃO_pnl"].sum()), 2)
+    acoes_isento_breakdown = isento_rows[["month", "AÇÃO_gross", "AÇÃO_pnl"]].copy()
+
     # ----- Render markdown -----
     out: list[str] = []
     w = out.append
 
     w(f"# IRPF 2026 — relatório copy-paste (ano-base {Y})\n")
-    w(f"**Date generated**: 2026-05-11")
+    w(f"**Date generated**: {date.today().isoformat()}")
     w(f"**Ano-base**: {Y} (DIRPF entregue em 2026)")
-    w(f"**Fonte**: `data/trades.csv` + `data/cash_events.csv` após `python scripts/load_b3.py`")
+    w(f"**Fonte**: `data/trades.csv` + `data/cash_events.csv` após `python -m scripts.load_b3 --all-markets`")
     w(f"**Metodologia**: custo médio (PM) por ticker, isenção R$ 20.000/mês para AÇÕES em operações comuns.\n")
 
     w("> ⚠ **Não é orientação fiscal.** Confira tudo contra os Informes de Rendimentos dos brokers antes de submeter. CNPJs de pagadores (companhias / FIIs) você obtém do informe — este relatório fornece os totais e codifica os bens.\n")
@@ -564,6 +579,26 @@ def main(argv: list[str]) -> int:
     else:
         w(f"Nenhum dividendo de ações registrado em {Y}.")
 
+    w(f"\n**Código 20 — Ganhos líquidos em alienações de ações ≤ R$ 20.000/mês**\n")
+    w(f"Soma dos resultados positivos em meses cujo total de vendas de ações ficou "
+      f"dentro do limite mensal de isenção de R$ 20.000. Esses ganhos são **isentos** "
+      f"de IR e **não consomem o prejuízo acumulado** — o saldo de compensação fica "
+      f"intacto para meses tributáveis futuros. (Prejuízos em meses isentos, por outro "
+      f"lado, continuam sendo adicionados ao prejuízo acumulado normalmente — ver "
+      f"tabela mensal na seção 3.)\n")
+    if not acoes_isento_breakdown.empty:
+        w("| Mês | Vendas brutas | Ganho isento |")
+        w("|---|---|---|")
+        for _, r in acoes_isento_breakdown.iterrows():
+            w(f"| {months_pt_for_table[int(r['month'])-1]} | R$ {r['AÇÃO_gross']:,.2f} | R$ {r['AÇÃO_pnl']:+,.2f} |")
+        w(f"| **Total código 20** | | **R$ {acoes_isento_gains_total:,.2f}** |")
+        w(f"\n*Lance este total no IRPF em **Rendimentos Isentos e Não Tributáveis → Novo → "
+          f"Código 20 — Ganhos líquidos em operações no mercado à vista de ações negociadas "
+          f"em bolsas de valores nas alienações realizadas até R$ 20.000,00 em cada mês**, "
+          f"como Beneficiário o próprio titular.*")
+    else:
+        w(f"Nenhum ganho isento por venda mensal ≤ R$ 20k em {Y}.")
+
     w(f"\n**Código 26 — Outros (Reembolsos)**")
     reemb_total = float(reembolsos["amount"].sum()) if not reembolsos.empty else 0
     if reemb_total > 0:
@@ -642,8 +677,15 @@ def main(argv: list[str]) -> int:
     # Track AÇÃO and FII carryforward
     acoes_carry = 0.0
     fii_carry = 0.0
-    months_pt = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"]
+    acoes_isento_gains = 0.0  # positive PnL in ≤R$20k months → Rendimentos Isentos código 20
+    months_pt = months_pt_for_table
     w(f"\n### Tabela mensal {Y} — AÇÕES (operações comuns)")
+    w(f"\n> **Atenção — o melhor dos dois mundos:** em meses com vendas brutas ≤ R$ 20.000, "
+      f"o **ganho é isento** (vai para Rendimentos Isentos código 20, ver seção 2.1) e "
+      f"**não consome o prejuízo acumulado** — o saldo de compensação fica intacto para "
+      f"meses tributáveis futuros. Já o **prejuízo** num mês isento **continua sendo "
+      f"adicionado ao prejuízo acumulado** e pode ser compensado em meses tributáveis "
+      f"futuros normalmente.\n")
     w(f"\n| Mês | Vendas brutas | Resultado líquido | Compensação | IR a pagar (15%) | Prejuízo acumulado |")
     w(f"|---|---|---|---|---|---|")
     acoes_year_tax = 0
@@ -654,8 +696,18 @@ def main(argv: list[str]) -> int:
             w(f"| {months_pt[m-1]} | — | — | — | — | R$ {acoes_carry:,.2f} |")
             continue
         if gross <= 20000:
-            # Per RFB SC 33/2013, losses in exempt months are NOT compensable
-            w(f"| {months_pt[m-1]} | R$ {gross:,.2f} | R$ {pnl:+,.2f} | — | **ISENTO** (≤ R$ 20k) | R$ {acoes_carry:,.2f} |")
+            # Isento: gains are tax-free (código 20) and DON'T consume the loss carry;
+            # losses still accumulate into the carry and are compensable in future
+            # taxable months (best-of-both-worlds rule).
+            if pnl > 0:
+                acoes_isento_gains += pnl
+                note = "**ISENTO** (≤ R$ 20k → código 20)"
+            elif pnl < 0:
+                acoes_carry += -pnl
+                note = "**ISENTO** (prejuízo somado ao acumulado)"
+            else:
+                note = "**ISENTO** (≤ R$ 20k)"
+            w(f"| {months_pt[m-1]} | R$ {gross:,.2f} | R$ {pnl:+,.2f} | — | {note} | R$ {acoes_carry:,.2f} |")
             continue
         if pnl > 0:
             offset = min(acoes_carry, pnl)
@@ -669,6 +721,7 @@ def main(argv: list[str]) -> int:
             w(f"| {months_pt[m-1]} | R$ {gross:,.2f} | R$ {pnl:+,.2f} | — | R$ 0,00 (prejuízo) | R$ {acoes_carry:,.2f} |")
     w(f"\n**Total IR sobre AÇÕES em {Y}**: R$ {acoes_year_tax:,.2f}")
     w(f"\n**Saldo prejuízo AÇÕES a compensar p/ {Y+1}**: R$ {acoes_carry:,.2f}")
+    w(f"\n**Ganhos isentos AÇÕES em {Y} (vendas mensais ≤ R$ 20k)**: R$ {acoes_isento_gains:,.2f} → declarar em Rendimentos Isentos código 20.")
 
     w(f"\n### Tabela mensal {Y} — FIIs")
     w(f"\n| Mês | Vendas brutas | Resultado líquido | Compensação | IR a pagar (20%) | Prejuízo acumulado |")

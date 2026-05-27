@@ -91,6 +91,7 @@ reports/YYYY-MM-DD-<topic>.md         ← markdown reports you write
 | `scripts/update_watchlist.py [--top 30]` | Auto-populates `data/watchlist.txt` from top-ranked names not already held |
 | `scripts/suggest_allocation.py --amount N` | Given new capital N (BRL), suggests score-weighted allocation |
 | `scripts/irpf_2026.py --year 2025` | Generates a copy-paste-ready IRPF 2026 markdown report for ano-base 2025 |
+| `scripts/tlh_plan.py` | Interactive tax-loss-harvesting planner: enter winning sells, get a recommended set of losers to sell today + T+1 rebuy plan to net the month's PnL to zero |
 
 **Run scripts via `uv run` or `python -m scripts.X`** — they assume the project root is on `sys.path` (handled in `pyproject.toml`).
 
@@ -160,3 +161,4 @@ Make the report practical for filling the IRPF program: Bens e Direitos, dividen
 - **Novo Mercado / Nível 2 / Nível 1** are governance tiers — Novo Mercado is the strictest. Fundamentus doesn't expose this directly; user may want to filter manually.
 - **Free float, liquidity, and tag-along rights** matter and are not all in Fundamentus. Flag when the analysis is incomplete because of this.
 - **IBOV** is the main benchmark. **IDIV** for dividend strategies, **SMLL** for small caps.
+- **Isenção de R$ 20.000/mês em ações** — best-of-both-worlds: em meses com vendas brutas de ações ≤ R$ 20k, **lucros são isentos** (vão em **Rendimentos Isentos e Não Tributáveis código 20**) e NÃO consomem o saldo de prejuízo acumulado. Mas **prejuízos** num mês isento **continuam sendo adicionados ao prejuízo acumulado** e são compensáveis em meses tributáveis futuros normalmente. `scripts/irpf_2026.py` aplica essas regras automaticamente.
