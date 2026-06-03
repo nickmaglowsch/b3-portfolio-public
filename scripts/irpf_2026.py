@@ -49,6 +49,18 @@ UNITS_NOT_FII: set[str] = {
 }
 
 
+# Ticker renames: B3 keeps trades under the OLD code and continues the position
+# under the NEW one without a corporate-action event, so the buy history must be
+# stitched manually or the new ticker shows orphan sells (oversold) while the old
+# one lingers as a phantom position. Maps OLD root -> NEW root. Add entries as
+# renames happen. (ISA CTEEP / Transmissão Paulista renamed TRPL3/4 -> ISAE3/4
+# in 2024.)
+TICKER_RENAMES: dict[str, str] = {
+    "TRPL3": "ISAE3",
+    "TRPL4": "ISAE4",
+}
+
+
 # IRPF Bens e Direitos group/código mapping (per RFB Instrução Normativa).
 # Tuple = (group_code, item_code, label_for_discriminação)
 def irpf_classification(ticker: str) -> tuple[str, str, str]:
@@ -191,7 +203,9 @@ def build_timeline() -> pd.DataFrame:
                          "qty": 0.0,
                          "amount": float(e["amount"]) if pd.notna(e["amount"]) else 0.0,
                          "broker": e.get("broker", "")})
-    return pd.DataFrame(rows).sort_values(["ticker", "date"]).reset_index(drop=True)
+    out = pd.DataFrame(rows)
+    out["ticker"] = out["ticker"].replace(TICKER_RENAMES)
+    return out.sort_values(["ticker", "date"]).reset_index(drop=True)
 
 
 def snapshot_positions(tl: pd.DataFrame, cutoff: pd.Timestamp) -> pd.DataFrame:
@@ -224,7 +238,9 @@ def snapshot_positions(tl: pd.DataFrame, cutoff: pd.Timestamp) -> pd.DataFrame:
             out.append({"ticker": ticker, "qty": round(qty, 6),
                         "total_cost": round(cost, 2),
                         "broker": broker})
-    return pd.DataFrame(out)
+    # Explicit columns so an empty snapshot (e.g. cutoff before any trade, as
+    # when running --year for the first year of data) still merges on "ticker".
+    return pd.DataFrame(out, columns=["ticker", "qty", "total_cost", "broker"])
 
 
 def renda_fixa_year_end(year: int) -> pd.DataFrame:
